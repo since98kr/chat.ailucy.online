@@ -1,0 +1,37 @@
+name: Obsidian Access preflight
+on:
+  push:
+    branches: [ops/obsidian-access-261218]
+    paths: [.github/workflows/obsidian-access-preflight.yml]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: [self-hosted, linux, x64, chat-staging]
+    environment: staging
+    timeout-minutes: 5
+    steps:
+      - name: Inspect Access scope
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.error
+          base='https://api.cloudflare.com/client/v4'
+          def get(path):
+              req=urllib.request.Request(base+path,headers={'Authorization':'Bearer '+os.environ['CF_TOKEN']})
+              try:
+                  with urllib.request.urlopen(req,timeout=20) as r: return json.load(r)
+              except urllib.error.HTTPError as e:
+                  print('HTTP',e.code,'errors',[x.get('code') for x in json.load(e).get('errors',[])])
+                  return {}
+          a='/accounts/'+os.environ['CF_ACCOUNT']+'/access'
+          d=get(a+'/apps?per_page=100')
+          print('apps success',d.get('success'))
+          for app in d.get('result',[]):
+              if 'obsidian.ailucy.online' in str(app.get('domain','')) or '*.ailucy.online' in str(app.get('domain','')):
+                  print('app',app.get('id'),app.get('domain'))
+                  p=get(a+'/apps/'+app['id']+'/policies')
+                  print('policies',[(x.get('id'),x.get('name'),x.get('decision')) for x in p.get('result',[])])
+          PY
